@@ -33,6 +33,62 @@ test('renders local Markdown with its images and identifies re-saves by path', a
   }
 });
 
+test('imports Markdown front matter using the preferred fields and keeps it out of the HTML', async () => {
+  const { window } = new JSDOM();
+  try {
+    const source = [
+      '\uFEFF---', 'name: Alias', 'title: "Imported: title"', 'author: Mei', 'created: 2025-04-12 09:30:00+08:00',
+      'date: 2025-04-13', 'summary: Preferred summary', 'description: Description', 'excerpt: Excerpt',
+      'url: file:///private/notes/source.md', 'tags:', '  - " 阅读 "', '  - 技术', '  - 阅读',
+      '---', '# Body heading', '', 'Readable **body**.',
+    ].join('\r\n');
+    const article = await extractLocalArticle(window.document, localDocument(`${root}article.md`), source, fetch);
+    assert.equal(article.title, 'Imported: title');
+    assert.equal(article.author, 'Mei');
+    assert.equal(article.createdAt, '2025-04-12T01:30:00.000Z');
+    assert.equal(article.summary, 'Preferred summary');
+    assert.deepEqual(article.tagNames, ['阅读', '技术']);
+    assert.match(article.readableContent, /<h1>Body heading<\/h1>/);
+    assert.doesNotMatch(article.originalContent + article.readableContent, /Preferred summary|source\.md|<hr>/);
+    assert.match(article.url, /^minicc-local:[a-f0-9]{64}\/article\.md$/);
+  } finally {
+    window.close();
+  }
+});
+
+test('uses fallback front matter fields and interprets a date-only value in local time', async () => {
+  const { window } = new JSDOM();
+  try {
+    const source = '---\nname: Fallback title\ncreated: 2025-02-30\ndate: 2025-04-12\nsummary: " "\n' +
+      'description: Fallback summary\nexcerpt: Other excerpt\ntags: [notes, notes, ""]\n---\nBody';
+    const file = localDocument(`${root}article.markdown`);
+    const article = await extractLocalArticle(window.document, file, source, fetch);
+    assert.equal(article.title, 'Fallback title');
+    assert.equal(article.summary, 'Fallback summary');
+    assert.equal(article.createdAt, new Date(2025, 3, 12).toISOString());
+    assert.deepEqual(article.tagNames, ['notes']);
+    const excerpt = await extractLocalArticle(window.document, file, '---\nexcerpt: Only excerpt\n---\n# Heading', fetch);
+    assert.equal(excerpt.summary, 'Only excerpt');
+    assert.equal(excerpt.title, 'Heading');
+    assert.equal(excerpt.createdAt, undefined);
+  } finally {
+    window.close();
+  }
+});
+
+test('reports malformed front matter and keeps horizontal rules in ordinary Markdown', async () => {
+  const { window } = new JSDOM();
+  try {
+    const file = localDocument(`${root}article.md`);
+    const article = await extractLocalArticle(window.document, file, '---\n\n# Heading\n\nParagraph.\n\n---\n\nEnd.', fetch);
+    assert.match(article.readableContent, /<hr>/);
+    assert.match(article.readableContent, /Paragraph/);
+    await assert.rejects(extractLocalArticle(window.document, file, '---\ntags: [unfinished\n---\nBody', fetch), /Invalid YAML front matter/);
+  } finally {
+    window.close();
+  }
+});
+
 test('archives HTML images and reads each local image only once', async () => {
   const { window } = new JSDOM();
   try {

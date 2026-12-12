@@ -47,6 +47,43 @@ public class SqliteApiTests(SqliteFixture fixture)
     }
 
     [Fact]
+    public async Task LocalMarkdown_ImportsCreationTimeAndTagsWhenSavingAndUpdating()
+    {
+        using var factory = SqliteApi.CreateFactory(fixture);
+        using var client = SqliteApi.AuthenticatedClient(factory);
+        var url = $"minicc-local:{Guid.NewGuid():N}{Guid.NewGuid():N}/notes.md";
+        var tagName = $"Markdown {Guid.NewGuid():N}";
+        var secondTagName = $"Notes {Guid.NewGuid():N}";
+        var createdAt = new DateTimeOffset(2025, 4, 12, 9, 30, 0, TimeSpan.FromHours(8));
+        const string body = "<p>Readable note</p>";
+        var first = await JsonAsync(client.PostAsJsonAsync("/api/articles/content", new
+        {
+            url, title = "Imported note", summary = "Imported summary", author = "Mei", originalContent = body, readableContent = body,
+            createdAt, tagNames = new[] { tagName, secondTagName, "LocalFile", $" {tagName} " }
+        }), HttpStatusCode.Created);
+        first.GetProperty("createdAt").GetDateTimeOffset().Should().Be(createdAt);
+        first.GetProperty("tags").EnumerateArray().Select(tag => tag.GetProperty("name").GetString())
+            .Should().BeEquivalentTo("LocalFile", tagName, secondTagName);
+
+        var revisedTime = createdAt.AddDays(1);
+        var updated = await JsonAsync(client.PostAsJsonAsync("/api/articles/content", new
+        {
+            url, title = "Updated note", originalContent = body, readableContent = body, createdAt = revisedTime
+        }), HttpStatusCode.Created);
+        var id = first.GetProperty("id").GetGuid();
+        updated.GetProperty("id").GetGuid().Should().Be(id);
+
+        await SaveContentAsync(client, url, "Updated note", body);
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/articles/{id}");
+        detail.GetProperty("createdAt").GetDateTimeOffset().Should().Be(revisedTime);
+        detail.GetProperty("title").GetString().Should().Be("Updated note");
+        detail.GetProperty("summary").GetString().Should().Be("Imported summary");
+        detail.GetProperty("author").GetString().Should().Be("Mei");
+        detail.GetProperty("tags").EnumerateArray().Select(tag => tag.GetProperty("name").GetString())
+            .Should().BeEquivalentTo("LocalFile", tagName, secondTagName);
+    }
+
+    [Fact]
     public async Task ArticleList_FiltersLinksBeforeCountingAndPaging()
     {
         using var factory = SqliteApi.CreateFactory(fixture);

@@ -272,6 +272,9 @@ importers:
       turndown-plugin-gfm:
         specifier: 1.0.2
         version: 1.0.2
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
     devDependencies:
       '@types/jsdom':
         specifier: ^21.1.7
@@ -300,9 +303,6 @@ importers:
       typescript:
         specifier: ^5.3.3
         version: 5.9.3
-      yaml:
-        specifier: ^2.9.1
-        version: 2.9.1
 
   src/web-extension:
     dependencies:

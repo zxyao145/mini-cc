@@ -13,7 +13,9 @@ public record SaveArticleContentCommand(
     [Required, StringLength(500)] string? Title,
     [StringLength(200)] string? Author,
     [StringLength(1000)] string? Summary,
-    [StringLength(2000)] string? ImageUrl
+    [StringLength(2000)] string? ImageUrl,
+    DateTimeOffset? CreatedAt = null,
+    IReadOnlyList<string>? TagNames = null
 ) : IRequest<Result<ArticleDto>>, IValidatableObject
 {
     private static readonly Regex LocalSource = new(
@@ -22,9 +24,15 @@ public record SaveArticleContentCommand(
 
     internal bool IsLocalDocument() => LocalSource.IsMatch(Url);
 
+    internal bool IsLocalMarkdown() => IsLocalDocument() &&
+        (Url.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || Url.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase));
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (!new UrlAttribute().IsValid(Url) && !IsLocalDocument())
             yield return new ValidationResult("The Url field must be a valid URL or local document identifier.", [nameof(Url)]);
+
+        if (IsLocalMarkdown() && TagNames?.Any(name => string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100) == true)
+            yield return new ValidationResult("Tag names must be 1 to 100 characters long.", [nameof(TagNames)]);
     }
 }

@@ -251,6 +251,9 @@ public class Article : AggregateRoot
     public void MarkSavedFromExtension(DateTimeOffset now) =>
         SavedFromExtensionAt ??= TruncateToMicroseconds(now);
 
+    public void SetImportedCreationTime(DateTimeOffset createdAt) =>
+        CreatedAt = TruncateToMicroseconds(createdAt.ToUniversalTime());
+
     public void AddTag(Tag tag)
     {
         if (Tags.Any(t => t.Name == tag.Name))

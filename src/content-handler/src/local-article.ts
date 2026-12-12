@@ -1,5 +1,6 @@
 import createDOMPurify from 'dompurify';
 import { marked } from 'marked';
+import { readMarkdownFrontMatter, type MarkdownDocument } from './markdown-front-matter';
 import { ARTICLE_LIMITS, type ArticlePage } from './types';
 
 export interface LocalDocument {
@@ -57,7 +58,8 @@ export async function extractLocalArticle(
   fetchFile: typeof fetch,
 ): Promise<ArticlePage> {
   const markdown = typeof source === 'string';
-  const html = markdown ? marked.parse(source.replace(/^\uFEFF/, ''), { async: false }) : source.body;
+  const content: MarkdownDocument = markdown ? readMarkdownFrontMatter(source) : source;
+  const html = markdown ? marked.parse(content.body, { async: false }) : content.body;
   const baseUrl = markdown ? file.url.href : source.baseUrl;
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(file.url.href));
   const hex = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -101,7 +103,7 @@ export async function extractLocalArticle(
     ALLOW_DATA_ATTR: false,
   }));
 
-  const title = (markdown ? '' : source.title.trim()) ||
+  const title = content.title?.trim() ||
     body.content.querySelector('h1')?.textContent?.trim() || file.name;
   if (!body.content.textContent?.trim() && !body.content.querySelector('img[src]')) {
     throw new Error('This local file has no readable content.');
@@ -125,5 +127,9 @@ export async function extractLocalArticle(
   return {
     kind: 'article', url, title: title.slice(0, ARTICLE_LIMITS.title), originalContent,
     readableContent: `<article>${body.innerHTML}</article>`,
+    author: content.author?.slice(0, ARTICLE_LIMITS.author),
+    summary: content.summary?.slice(0, ARTICLE_LIMITS.summary),
+    createdAt: content.createdAt,
+    tagNames: content.tagNames,
   };
 }
