@@ -18,6 +18,35 @@ namespace MiniCc.Api.Test.Infrastructure;
 public class SqliteApiTests(SqliteFixture fixture)
 {
     [Fact]
+    public async Task LocalDocument_ResavesInPlaceWithItsTagsAndEmbeddedImages()
+    {
+        using var factory = SqliteApi.CreateFactory(fixture);
+        using var client = SqliteApi.AuthenticatedClient(factory);
+        var url = $"minicc-local:{Guid.NewGuid():N}{Guid.NewGuid():N}/%E7%AC%94%E8%AE%B0.md";
+        const string image = "data:image/png;base64,bG9jYWw=";
+        var first = await SaveContentAsync(client, url, "Local notes", $"<p>Before</p><img src=\"{image}\">");
+        var id = first.GetProperty("id").GetGuid();
+        var defaultTag = first.GetProperty("tags").EnumerateArray().Should().ContainSingle().Which;
+        defaultTag.GetProperty("name").GetString().Should().Be("LocalFile");
+        var tagName = $"Notes {Guid.NewGuid():N}";
+        using var tagged = await client.PostAsJsonAsync($"/api/articles/{id}/tags", new { name = tagName });
+        tagged.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updated = await SaveContentAsync(client, url, "Local notes", $"<p>After</p><img src=\"{image}\">");
+
+        updated.GetProperty("id").GetGuid().Should().Be(id);
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/articles/{id}");
+        detail.GetProperty("url").GetString().Should().Be(url);
+        detail.GetProperty("readableContent").GetString().Should().Contain("After").And.Contain(image);
+        var tags = detail.GetProperty("tags").EnumerateArray().ToArray();
+        tags.Select(tag => tag.GetProperty("name").GetString()).Should().BeEquivalentTo("LocalFile", tagName);
+        tags.Single(tag => tag.GetProperty("name").GetString() == "LocalFile").GetProperty("id").GetGuid()
+            .Should().Be(defaultTag.GetProperty("id").GetGuid());
+
+        using var link = await client.PostAsJsonAsync("/api/articles/link", new { url, title = "Local notes" });
+        link.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task ArticleList_FiltersLinksBeforeCountingAndPaging()
     {
         using var factory = SqliteApi.CreateFactory(fixture);
@@ -26,7 +55,16 @@ public class SqliteApiTests(SqliteFixture fixture)
         var url = $"https://example.com/{token}";
         var first = await JsonAsync(client.PostAsJsonAsync("/api/articles/link", new { url = url + "/one", title = token }), HttpStatusCode.Created);
         var second = await JsonAsync(client.PostAsJsonAsync("/api/articles/link", new { url = url + "/two", title = token }), HttpStatusCode.Created);
-        await SaveContentAsync(client, url + "/article", token, "<p>Full article body</p>");
+        var duplicate = await JsonAsync(client.PostAsJsonAsync("/api/articles/link", new { url = url + "/one#start", title = token }), HttpStatusCode.Created);
+        var full = await SaveContentAsync(client, url + "/article", token, "<p>Full article body</p>");
+        var linkTag = first.GetProperty("tags").EnumerateArray().Should().ContainSingle().Which;
+        linkTag.GetProperty("name").GetString().Should().Be("Link");
+        second.GetProperty("tags").EnumerateArray().Should().ContainSingle().Which.GetProperty("id").GetGuid()
+            .Should().Be(linkTag.GetProperty("id").GetGuid());
+        duplicate.GetProperty("id").GetGuid().Should().Be(first.GetProperty("id").GetGuid());
+        duplicate.GetProperty("tags").EnumerateArray().Should().ContainSingle().Which.GetProperty("id").GetGuid()
+            .Should().Be(linkTag.GetProperty("id").GetGuid());
+        full.GetProperty("tags").GetArrayLength().Should().Be(0);
 
         var query = $"/api/articles?view=all&source=extension&contentKind=link&q={token}&pageSize=1";
         var page = await client.GetFromJsonAsync<JsonElement>(query);

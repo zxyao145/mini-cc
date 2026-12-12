@@ -1,10 +1,15 @@
-import { assertHttpPageUrl, mergeOverrides, preHandleUrl, type ExtractedPage, type PageChoices } from '@minicc/content-handler';
+import {
+  assertHttpPageUrl, extractLocalArticle, localDocument, mergeOverrides, preHandleUrl,
+  type ArticlePage, type ExtractedPage, type LocalHtml, type PageChoices,
+} from '@minicc/content-handler';
 import { copyText } from './clipboard';
 import { DEFAULT_API_URL, type SavePageResponse } from './types';
 
 type PageKind = ExtractedPage['kind'];
+type PopupChoices = PageChoices | { suggested: 'article'; article: ArticlePage; link: null };
 const PAGE_KINDS: PageKind[] = ['article', 'link'];
 const SAVE_LABEL = { article: 'Article', link: 'Link' };
+const FILE_ACCESS_SETTING = '“Allow access to file URLs” in the MiniCC extension settings, then reopen the popup.';
 
 class PopupManager {
   private statusEl: HTMLElement;
@@ -21,7 +26,7 @@ class PopupManager {
   private saveSettingsBtn: HTMLButtonElement;
 
   private apiUrl: string = DEFAULT_API_URL;
-  private choices: PageChoices | null = null;
+  private choices: PopupChoices | null = null;
   private ak: string = '';
 
   constructor() {
@@ -109,6 +114,15 @@ class PopupManager {
       this.showStatus('Extracting content...', 'loading');
       
       const tab = await this.getActiveTab();
+      if (tab.url?.startsWith('file:')) {
+        this.saveButtons.link.classList.add('hidden');
+        await this.extractLocalContent(tab.id, tab.url);
+        this.hideStatus();
+        return;
+      }
+      if (!tab.url && !(await chrome.extension.isAllowedFileSchemeAccess())) {
+        throw new Error(`If this is a local file, enable ${FILE_ACCESS_SETTING}`);
+      }
       assertHttpPageUrl(tab.url);
 
       const response = await chrome.tabs.sendMessage(tab.id, { action: 'extractContent' });
@@ -126,11 +140,43 @@ class PopupManager {
     }
   }
 
-  private displayPreview(choices: PageChoices) {
+  private async extractLocalContent(tabId: number, url: string) {
+    if (!(await chrome.extension.isAllowedFileSchemeAccess())) throw new Error(`Enable ${FILE_ACCESS_SETTING}`);
+    const file = localDocument(url);
+    let source: LocalHtml | string;
+    if (file.format === 'markdown') {
+      const response = await fetch(file.url.href).catch(() => undefined);
+      if (!response?.ok) throw new Error(`Could not read local file ${file.name}.`);
+      source = await response.text();
+    } else {
+      const [frame] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const body = document.body.cloneNode(true) as HTMLElement;
+          const copies = body.querySelectorAll('img');
+          document.body.querySelectorAll('img').forEach((image, index) => {
+            const srcset = image.getAttribute('srcset') || image.closest('picture')?.querySelector('source[srcset]')?.getAttribute('srcset');
+            const firstCandidate = srcset?.trim().split(/\s+/, 1)[0].replace(/,+$/, '');
+            const src = image.currentSrc || image.getAttribute('src') || firstCandidate;
+            if (src) copies[index].setAttribute('src', src);
+          });
+          return { url: document.URL, body: body.innerHTML, title: document.title, baseUrl: document.baseURI };
+        },
+      });
+      const html = frame?.result;
+      if (!html || localDocument(html.url).url.href !== file.url.href) throw new Error('The local HTML tab has changed.');
+      source = html;
+    }
+    const article = await extractLocalArticle(document, file, source, (...args) => fetch(...args));
+    this.choices = { suggested: 'article', article, link: null };
+    this.displayPreview(this.choices, file.name);
+  }
+
+  private displayPreview(choices: PopupChoices, fileName?: string) {
     const preview = choices.suggested === 'article' ? choices.article : choices.link;
     this.previewTitle.textContent = preview.title;
     this.previewAuthor.textContent = preview.author || 'Unknown author';
-    this.previewUrl.textContent = preview.url;
+    this.previewUrl.textContent = fileName ?? preview.url;
     this.contentPreview.classList.remove('hidden');
     for (const kind of PAGE_KINDS) {
       this.saveButtons[kind].classList.toggle('btn-primary', kind === choices.suggested);
@@ -139,10 +185,9 @@ class PopupManager {
     this.updateSaveButtons();
   }
 
-  // A page without readable content can only be saved as a link.
   private updateSaveButtons() {
     this.saveButtons.article.disabled = !this.choices?.article;
-    this.saveButtons.link.disabled = !this.choices;
+    this.saveButtons.link.disabled = !this.choices?.link;
   }
 
   private async savePage(kind: PageKind) {

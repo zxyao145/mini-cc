@@ -4,6 +4,8 @@ using MiniCc.Api.Core.ArticleNs.Application.Commands;
 using MiniCc.Api.Core.ArticleNs.Application.DTOs;
 using MiniCc.Api.Core.ArticleNs.Domain.AggregatesModel;
 using MiniCc.Api.Core.ArticleNs.Domain.Services;
+using MiniCc.Api.Core.TagNs.Application.Services;
+using MiniCc.Api.Core.TagNs.Domain.AggregatesModel;
 using MiniCc.Api.Test.Images;
 using MiniCc.Api.Shared.Data.Repositories;
 
@@ -14,11 +16,14 @@ public class SaveLinkCommandHandlerTests
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly Mock<IArticleRepository> _articles = new();
     private readonly Mock<IMapper> _mapper = new();
+    private readonly Mock<ITagWriter> _tagWriter = new();
     private readonly ArticleDomainService _domainService = new();
 
     public SaveLinkCommandHandlerTests()
     {
         _unitOfWork.SetupGet(u => u.Articles).Returns(_articles.Object);
+        _tagWriter.Setup(writer => writer.GetOrCreateAsync("Link", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Tag.Create("Link"));
         _mapper.Setup(m => m.Map<ArticleDto>(It.IsAny<Article>()))
             .Returns((object source) => new ArticleDto { Id = ((Article)source).Id });
     }
@@ -40,6 +45,7 @@ public class SaveLinkCommandHandlerTests
         persisted.SavedFromExtensionAt.Should().NotBeNull();
         persisted.Title.Should().Be(command.Title);
         persisted.Summary.Should().Be(command.Summary);
+        persisted.Tags.Should().ContainSingle().Which.Name.Should().Be("Link");
         _unitOfWork.Verify(u => u.LockArticleCreationAsync(CancellationToken.None), Times.Once);
         _unitOfWork.Verify(u => u.CommitTransactionAsync(CancellationToken.None), Times.Once);
     }
@@ -94,5 +100,6 @@ public class SaveLinkCommandHandlerTests
     }
 
     private SaveLinkCommandHandler CreateHandler() => new(
-        _unitOfWork.Object, _domainService, _mapper.Object, TestImages.Legacy(), NullLogger<SaveLinkCommandHandler>.Instance);
+        _unitOfWork.Object, _domainService, _mapper.Object, TestImages.Legacy(), _tagWriter.Object,
+        NullLogger<SaveLinkCommandHandler>.Instance);
 }

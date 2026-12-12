@@ -7,7 +7,7 @@ import { ExternalLink, X } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { articleApi } from "@/lib/api";
-import { articleHostname } from "@/lib/article-source";
+import { articleHostname, localArticleFilename } from "@/lib/article-source";
 import { updateCachedArticle } from "@/lib/library-cache";
 import { Article, ArticleStatePatch, Tag, Highlight } from "@/types";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -147,6 +147,7 @@ export default function Client(params: { id: string }) {
   }
 
   const linkHost = isLink ? articleHostname(article.url) : undefined;
+  const localFilename = localArticleFilename(article.url);
 
   return (
     <main className={`${styles.reader} reader article-detail${toc.headings.length ? ` ${styles.hasToc}` : ""}`} style={readerPreferenceStyle(preferences)} data-reader-theme={preferences.theme === "system" ? theme : preferences.theme}>
@@ -164,11 +165,12 @@ export default function Client(params: { id: string }) {
           <h1>{article.title}</h1>
           {isLink ? <p className={`${styles.source} reader-source`}>{linkHost && `${linkHost} · `}保存于 {new Date(article.createdAt).toLocaleDateString("zh-CN")}</p> : <>
             {article.author && <p className={styles.author}>作者：{article.author}</p>}
+            {localFilename && <p className={`${styles.source} reader-source`}>本地文件 · {localFilename}</p>}
             {!!article.feeds?.length && <p className={`${styles.source} reader-source`}>来自 {article.feeds.map(f => f.title).join('，')}{article.publishedAt && ` · 发布于 ${new Date(article.publishedAt).toLocaleDateString("zh-CN")}`}</p>}
           </>}
         </div>
         
-        <div className={styles.articleActions}>
+        {!localFilename && <div className={styles.articleActions}>
           <a 
             href={article.url} 
             target="_blank" 
@@ -178,7 +180,7 @@ export default function Client(params: { id: string }) {
             <ExternalLink size={16} aria-hidden="true" />
             <span className={styles.text}>访问原文</span>
           </a>
-        </div>
+        </div>}
         
         <TagManager 
           articleId={article.id}

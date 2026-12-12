@@ -56,6 +56,12 @@ Run the extraction tests in [the SDK package](../content-handler/README.md).
 
 The YouTube preview uses oEmbed to fill in the title, channel and thumbnail when available. Re-saving an existing article refreshes its metadata and replaces a changed body while preserving tags, notes and library state.
 
+### Local HTML and Markdown
+
+Open MiniCC's details at `chrome://extensions/` and turn on **Allow access to file URLs**. Open your `.html`, `.htm`, `.md`, or `.markdown` file in Chrome and choose **Save Article**.
+
+The saved article embeds its local images in the readable body. For responsive HTML images, MiniCC saves the version Chrome displays. Missing or unreadable images are reported by file name so you can fix the reference and retry. MiniCC stores the document's file name and a hash of its path for repeated saves. The library and reader show the file name.
+
 ## Configuration
 
 The default API URL is `http://localhost:5000` (Compose/nginx). For the current manual local setup, use `http://localhost:5001`. Do not append `/api`.

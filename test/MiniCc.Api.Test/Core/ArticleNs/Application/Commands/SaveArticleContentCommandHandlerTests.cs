@@ -4,6 +4,7 @@ using MiniCc.Api.Core.ArticleNs.Application.Commands;
 using MiniCc.Api.Core.ArticleNs.Application.DTOs;
 using MiniCc.Api.Core.ArticleNs.Domain.AggregatesModel;
 using MiniCc.Api.Core.ArticleNs.Domain.Services;
+using MiniCc.Api.Core.TagNs.Application.Services;
 using MiniCc.Api.Core.TagNs.Domain.AggregatesModel;
 using MiniCc.Api.Test.Images;
 using MiniCc.Api.Shared.Data.Repositories;
@@ -203,5 +204,6 @@ public class SaveArticleContentCommandHandlerTests
     }
 
     private SaveArticleContentCommandHandler CreateHandler() => new(
-        _unitOfWork.Object, _domainService, _mapper.Object, TestImages.Legacy(), NullLogger<SaveArticleContentCommandHandler>.Instance);
+        _unitOfWork.Object, _domainService, _mapper.Object, TestImages.Legacy(), Mock.Of<ITagWriter>(),
+        NullLogger<SaveArticleContentCommandHandler>.Instance);
 }
