@@ -10,13 +10,31 @@ import type { SiteHandler } from './types';
 export function htmlToMarkdown(html: string): string {
   const service = new TurndownService({
     headingStyle: 'atx',
-    bulletListMarker: '-',
     emDelimiter: '*',
     strongDelimiter: '**',
     codeBlockStyle: 'fenced',
     linkStyle: 'inlined',
   });
   service.use(strikethrough);
+  service.addRule('listItem', {
+    filter: 'li',
+    replacement: (content, node) => {
+      const parent = node.parentElement;
+      let prefix = '- ';
+      if (parent?.nodeName === 'OL') {
+        const start = Number(parent.getAttribute('start') || 1);
+        const index = Array.prototype.indexOf.call(parent.children, node);
+        prefix = `${start + index}. `;
+      }
+
+      let end = content.length;
+      while (content[end - 1] === '\n') end--;
+      const trailingNewline = end < content.length ? '\n' : '';
+      const body = content.slice(0, end).replace(/^\n+/, '') + trailingNewline;
+      const indent = ' '.repeat(prefix.length);
+      return prefix + body.replace(/\n/g, `\n${indent}`) + (node.nextSibling ? '\n' : '');
+    },
+  });
   service.addRule('preservedTaskState', {
     filter: node => node.nodeName === 'WBR' && node.hasAttribute('data-minicc-task'),
     replacement: (_content, node) => node.getAttribute('data-minicc-task') === 'checked' ? '[x]' : '[ ]',
@@ -118,21 +136,28 @@ export function buildMarkdown(document: Document, loadedUrl: string, now = new D
   const url = document.URL;
   const trusted = isMetaTrusted(loadedUrl, url);
   const { readable, overrides } = readDocument(document, 'markdown', handlers);
-  const summary = document.querySelector<HTMLElement>('main.article-detail')?.dataset.miniccSummary;
+  // 识别是 MiniCC 阅读页
+  // 阅读页总会带上 data-minicc-summary，摘要为空时也会匹配。
+  const articleDetail = document.querySelector<HTMLElement>('main.article-detail[data-minicc-summary]');
+  const savedTitle = articleDetail?.querySelector('.article-title-section > h1')?.textContent;
+  const summary = articleDetail?.dataset.miniccSummary;
   const fields = { url, date: localDate(now), tags: trusted ? extractPageTags(document) : undefined, summary };
 
+  // 普通网页的 savedTitle 为 undefined，正文和链接分支分别使用各自提取的 metadata.title。
   if (readable && (overrides.suggested ?? (isArticlePage(document, readable, trusted) ? 'article' : 'link')) === 'article') {
-    const title = (trusted ? readable.title.trim() : '') || document.title.trim();
-    const metadata = applyOverrides({ kind: 'link', url, title, author: trusted ? readable.byline : undefined }, overrides);
-    const front = frontMatter({ ...metadata, ...fields });
-    return `${front}\n# ${singleLine(metadata.title)}\n\n${htmlToMarkdown(readable.html)}`;
+    const detectedTitle = (trusted ? readable.title.trim() : '') || document.title.trim();
+    const metadata = applyOverrides({ kind: 'link', url, title: detectedTitle, author: trusted ? readable.byline : undefined }, overrides);
+    const title = savedTitle || metadata.title;
+    const front = frontMatter({ ...metadata, ...fields, title });
+    return `${front}\n# ${singleLine(title)}\n\n${htmlToMarkdown(readable.html)}`;
   }
 
   const metadata = applyOverrides({
     kind: 'link', url, title: pageTitle(document, trusted), author: trusted ? pageAuthor(document) : undefined,
   }, overrides);
-  const front = frontMatter({ ...metadata, ...fields });
-  const escapedTitle = singleLine(metadata.title).replace(/\\/g, '\\\\').replace(/[\[\]]/g, '\\$&');
+  const title = savedTitle || metadata.title;
+  const front = frontMatter({ ...metadata, ...fields, title });
+  const escapedTitle = singleLine(title).replace(/\\/g, '\\\\').replace(/[\[\]]/g, '\\$&');
   const escapedUrl = url.replace(/[()]/g, '\\$&');
   return `${front}\n[${escapedTitle}](${escapedUrl})\n`;
 }
