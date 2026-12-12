@@ -8,8 +8,8 @@ test('writes a safe YAML front matter block with optional fields', () => {
   assert.equal(frontMatter({ title: 'T', url: 'https://e.com/p', author: 'A', date: '2026-11-13', tags: ['x', 'y'] }),
     '---\ntitle: "T"\nurl: "https://e.com/p"\nauthor: "A"\ndate: 2026-11-13\ntags: ["x", "y"]\n---\n');
 
-  const withoutOptional = frontMatter({ title: 'T', url: 'https://e.com/p', author: '', date: '2026-11-13', tags: [] });
-  assert.doesNotMatch(withoutOptional, /^(author|tags):/m);
+  const withoutOptional = frontMatter({ title: 'T', url: 'https://e.com/p', author: '', summary: ' ', date: '2026-11-13', tags: [] });
+  assert.doesNotMatch(withoutOptional, /^(author|summary|tags):/m);
 });
 
 test('escapes YAML strings so titles and tags round-trip through YAML parsing', () => {
@@ -175,6 +175,26 @@ test('omits untrusted author and tags and uses the current document title', () =
   assert.doesNotMatch(frontMatterBlock, /author:|tags:/);
   assert.match(markdown, /\n---\n\n# Current title\n/);
   dom.window.close();
+});
+
+test('copies the saved MiniCC summary after navigating from the library', () => {
+  const dom = new JSDOM(`<!doctype html><html><head><title>MiniCC</title>
+    <meta name="description" content="MiniCC application description">
+  </head><body><main class="article-detail"><h1>Saved article</h1>
+    ${'<p>Enough readable body content to export the saved article. </p>'.repeat(14)}
+  </main></body></html>`, { url: 'https://minicc.example/pages/article/123' });
+  try {
+    const { document } = dom.window;
+    const summary = 'Review both "axes": spec and standards.\nRead the requirements first.';
+    document.querySelector('main')!.setAttribute('data-minicc-summary', summary);
+
+    const markdown = buildMarkdown(document, 'https://minicc.example/');
+    const metadata = parse(markdown.slice(4, markdown.indexOf('\n---\n', 4)));
+    assert.equal(metadata.summary, summary);
+    assert.match(markdown, /Enough readable body content/);
+  } finally {
+    dom.window.close();
+  }
 });
 
 test('builds a Markdown link for short media pages and escapes link title brackets', () => {
