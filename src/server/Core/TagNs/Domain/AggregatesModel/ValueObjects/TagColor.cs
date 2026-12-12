@@ -22,7 +22,7 @@ public class TagColor : ValueObject
         return new TagColor(color);
     }
 
-    public static TagColor Default = new("#3B82F6");
+    public static TagColor Default => new("#3B82F6");
 
     public static bool IsValidHexColor(string? color) =>
         color is { Length: 7 } && color[0] == '#' && color[1..].All(char.IsAsciiHexDigit);

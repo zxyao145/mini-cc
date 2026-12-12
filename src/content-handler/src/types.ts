@@ -9,6 +9,8 @@ export interface ArticlePage {
   summary?: string;
   author?: string;
   imageUrl?: string;
+  createdAt?: string;
+  tagNames?: string[];
 }
 
 export interface LinkPage {

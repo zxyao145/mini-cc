@@ -5,6 +5,7 @@ using MiniCc.Api.Core.ArticleNs.Application.DTOs;
 using MiniCc.Api.Core.ArticleNs.Domain.Services;
 using MiniCc.Api.Core.ImageNs.Application;
 using MiniCc.Api.Core.TagNs.Application.Services;
+using MiniCc.Api.Core.TagNs.Domain.AggregatesModel;
 using MiniCc.Api.Shared;
 using MiniCc.Api.Shared.Data.Repositories;
 
@@ -42,7 +43,16 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
             await _unitOfWork.BeginTransactionAsync(cancellationToken);
             await _unitOfWork.LockArticleCreationAsync(cancellationToken);
             var existingArticle = await _unitOfWork.Articles.GetByUrlAsync(UrlNormalizer.Normalize(request.Url), cancellationToken);
-            var defaultTag = request.IsLocalDocument() ? await _tagWriter.GetOrCreateAsync("LocalFile", cancellationToken) : null;
+            var isLocalMarkdown = request.IsLocalMarkdown();
+            var tags = new List<Tag>();
+            if (request.IsLocalDocument())
+            {
+                var tagNames = isLocalMarkdown ? request.TagNames ?? [] : [];
+                foreach (var name in tagNames.Select(name => name.Trim()).Prepend("LocalFile").Distinct(StringComparer.Ordinal))
+                    tags.Add(await _tagWriter.GetOrCreateAsync(name, cancellationToken));
+            }
+
+            var createdAt = isLocalMarkdown ? request.CreatedAt : null;
             var now = DateTimeOffset.UtcNow;
             if (existingArticle != null)
             {
@@ -61,7 +71,7 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
                 if (wasFull) existingArticle.RefreshMetadata(replacement.Title, replacement.Author, replacement.Summary, replacement.ImageUrl);
                 else existingArticle.FillMissingMetadata(replacement.Author, replacement.Summary, replacement.ImageUrl);
 
-                if (defaultTag is not null) existingArticle.AddTag(defaultTag);
+                ApplyImportMetadata(existingArticle, createdAt, tags);
                 existingArticle.SyncImages(resetFailed: true, now);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
                 await _unitOfWork.CommitTransactionAsync(cancellationToken);
@@ -78,7 +88,7 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
                 request.Summary ?? "",
                 request.ImageUrl ?? ""
                 );
-            if (defaultTag is not null) article.AddTag(defaultTag);
+            ApplyImportMetadata(article, createdAt, tags);
             article.MarkSavedFromExtension(now);
             article.SyncImages(resetFailed: true, now);
             var savedArticle = await _unitOfWork.Articles.AddAsync(article, cancellationToken);
@@ -98,6 +108,12 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
             _logger.LogError(ex, "Error saving article from URL: {Url}", request.Url);
             return Result<ArticleDto>.Failure($"Failed to save article: {ex.Message}");
         }
+    }
+
+    private static void ApplyImportMetadata(Article article, DateTimeOffset? createdAt, IReadOnlyList<Tag> tags)
+    {
+        if (createdAt is { } importedTime) article.SetImportedCreationTime(importedTime);
+        foreach (var tag in tags) article.AddTag(tag);
     }
 
     private Result<ArticleDto> Response(Article article) => Result<ArticleDto>.Success(_mapper.Map<ArticleDto>(article));
