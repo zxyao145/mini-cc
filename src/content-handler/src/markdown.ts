@@ -100,9 +100,10 @@ export function localDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function frontMatter(meta: { title: string; url: string; author?: string; date: string; tags?: string[] }): string {
+export function frontMatter(meta: { title: string; url: string; author?: string; summary?: string; date: string; tags?: string[] }): string {
   const lines = ['---', `title: ${yamlString(meta.title)}`, `url: ${yamlString(meta.url)}`];
   if (meta.author?.trim()) lines.push(`author: ${yamlString(meta.author)}`);
+  if (meta.summary?.trim()) lines.push(`summary: ${yamlString(meta.summary)}`);
   lines.push(`date: ${meta.date}`);
   if (meta.tags?.length) lines.push(`tags: [${meta.tags.map(yamlString).join(', ')}]`);
   lines.push('---', '');
@@ -117,19 +118,20 @@ export function buildMarkdown(document: Document, loadedUrl: string, now = new D
   const url = document.URL;
   const trusted = isMetaTrusted(loadedUrl, url);
   const { readable, overrides } = readDocument(document, 'markdown', handlers);
-  const fields = { url, date: localDate(now), tags: trusted ? extractPageTags(document) : undefined };
+  const summary = document.querySelector<HTMLElement>('main.article-detail')?.dataset.miniccSummary;
+  const fields = { url, date: localDate(now), tags: trusted ? extractPageTags(document) : undefined, summary };
 
   if (readable && (overrides.suggested ?? (isArticlePage(document, readable, trusted) ? 'article' : 'link')) === 'article') {
     const title = (trusted ? readable.title.trim() : '') || document.title.trim();
     const metadata = applyOverrides({ kind: 'link', url, title, author: trusted ? readable.byline : undefined }, overrides);
-    const front = frontMatter({ ...fields, ...metadata });
+    const front = frontMatter({ ...metadata, ...fields });
     return `${front}\n# ${singleLine(metadata.title)}\n\n${htmlToMarkdown(readable.html)}`;
   }
 
   const metadata = applyOverrides({
     kind: 'link', url, title: pageTitle(document, trusted), author: trusted ? pageAuthor(document) : undefined,
   }, overrides);
-  const front = frontMatter({ ...fields, ...metadata });
+  const front = frontMatter({ ...metadata, ...fields });
   const escapedTitle = singleLine(metadata.title).replace(/\\/g, '\\\\').replace(/[\[\]]/g, '\\$&');
   const escapedUrl = url.replace(/[()]/g, '\\$&');
   return `${front}\n[${escapedTitle}](${escapedUrl})\n`;

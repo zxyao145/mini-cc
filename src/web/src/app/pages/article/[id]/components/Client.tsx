@@ -150,7 +150,12 @@ export default function Client(params: { id: string }) {
   const localFilename = localArticleFilename(article.url);
 
   return (
-    <main className={`${styles.reader} reader article-detail${toc.headings.length ? ` ${styles.hasToc}` : ""}`} style={readerPreferenceStyle(preferences)} data-reader-theme={preferences.theme === "system" ? theme : preferences.theme}>
+    <main
+      className={`${styles.reader} reader article-detail${toc.headings.length ? ` ${styles.hasToc}` : ""}`}
+      style={readerPreferenceStyle(preferences)}
+      data-reader-theme={preferences.theme === "system" ? theme : preferences.theme}
+      data-minicc-summary={article.summary ?? ""}
+    >
       <ReaderToolbar article={article} pending={pending} syncStatus={progress.syncStatus} onBack={back} onState={changeState} onReset={isLink ? undefined : reset} onDelete={remove} extra={isLink ? undefined : <><ReaderSettings /><ReaderTocButton toc={toc} /></>} />
       {actionError && <p className={styles.actionError} role="alert">{actionError}</p>}
       {progress.contentChanged && <div className={styles.conflict} role="alert"><span>正文已更新，请刷新后继续阅读。旧正文的进度已暂停同步。</span><Button variant="secondary" size="sm" onClick={() => { sessionStorage.removeItem(`progress:${article.id}`); window.location.reload(); }}>刷新正文</Button></div>}

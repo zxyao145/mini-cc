@@ -67,10 +67,11 @@ it('exposes reader read/favorite/archive/reset actions and merges acknowledged r
 });
 
 it('keeps summary body/kind coherent when a state response reports completion and pauses reset', async () => {
-  const summary = { id:'summary-metadata', title:'Summary', url:'https://example.com/summary', readableContent:'<p>Old summary body</p>', contentKind:'summaryOnly', tags:[], feeds:[], highlights:[], readingStatus:'unread', progressBlockIndex:null, progressUpdatedAt:null, isFavorite:false, isArchived:false } as unknown as Article;
+  const summary = { id:'summary-metadata', title:'Summary', url:'https://example.com/summary', summary:'Saved summary', readableContent:'<p>Old summary body</p>', contentKind:'summaryOnly', tags:[], feeds:[], highlights:[], readingStatus:'unread', progressBlockIndex:null, progressUpdatedAt:null, isFavorite:false, isArchived:false } as unknown as Article;
   vi.mocked(articleApi.getArticleById).mockResolvedValue(summary);
   vi.mocked(articleApi.updateState).mockResolvedValue({ id:summary.id, contentKind:'full', isFavorite:true, isArchived:false, readingStatus:'unread', tags:[], feeds:[], highlightCount:0 } as unknown as ArticleListItem);
   await act(async () => root.render(<Client id={summary.id}/>));
+  expect(container.querySelector('main.article-detail')?.getAttribute('data-minicc-summary')).toBe(summary.summary);
   await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="加入收藏"]')!.click());
   expect(container.querySelector('.readable-content')?.textContent).toBe('Old summary body');
   expect(container.querySelector('.reader-summary-banner')).not.toBeNull();
