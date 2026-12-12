@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { notifyLibraryMutation } from "@/lib/library-mutations";
 import { articleApi } from "@/lib/api";
-import { articleHostname } from "@/lib/article-source";
+import { articleHostname, localArticleFilename } from "@/lib/article-source";
 import TagManager from "../pages/article/[id]/components/TagManager";
 import styles from "./ArticleCard.module.css";
 import Link from "next/link";
@@ -94,7 +94,7 @@ export default function ArticleCard({ article, onDelete, onUpdate, layout = "gri
     onUpdate?.(article.id, { tags: newTags });
   };
 
-  const source = articleHostname(currentArticle.url) ?? (fromExtension ? "浏览器收藏" : "已保存文章");
+  const source = localArticleFilename(currentArticle.url) ?? articleHostname(currentArticle.url) ?? (fromExtension ? "浏览器收藏" : "已保存文章");
 
   const favoriteLabel = currentArticle.isFavorite ? "取消收藏" : "加入收藏";
   const archiveLabel = currentArticle.isArchived ? "移回收件箱" : "归档文章";

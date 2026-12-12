@@ -4,6 +4,7 @@ using MiniCc.Api.Core.ArticleNs.Domain.AggregatesModel.ValueObjects;
 using MiniCc.Api.Core.ArticleNs.Application.DTOs;
 using MiniCc.Api.Core.ArticleNs.Domain.Services;
 using MiniCc.Api.Core.ImageNs.Application;
+using MiniCc.Api.Core.TagNs.Application.Services;
 using MiniCc.Api.Shared;
 using MiniCc.Api.Shared.Data.Repositories;
 
@@ -15,6 +16,7 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
     private readonly IArticleDomainService _articleDomainService;
     private readonly IMapper _mapper;
     private readonly LegacyImageUrls _legacy;
+    private readonly ITagWriter _tagWriter;
     private readonly ILogger<SaveArticleContentCommandHandler> _logger;
 
     public SaveArticleContentCommandHandler(
@@ -22,12 +24,14 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
         IArticleDomainService articleDomainService,
         IMapper mapper,
         LegacyImageUrls legacy,
+        ITagWriter tagWriter,
         ILogger<SaveArticleContentCommandHandler> logger)
     {
         _unitOfWork = unitOfWork;
         _articleDomainService = articleDomainService;
         _mapper = mapper;
         _legacy = legacy;
+        _tagWriter = tagWriter;
         _logger = logger;
     }
 
@@ -38,6 +42,7 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
             await _unitOfWork.BeginTransactionAsync(cancellationToken);
             await _unitOfWork.LockArticleCreationAsync(cancellationToken);
             var existingArticle = await _unitOfWork.Articles.GetByUrlAsync(UrlNormalizer.Normalize(request.Url), cancellationToken);
+            var defaultTag = request.IsLocalDocument() ? await _tagWriter.GetOrCreateAsync("LocalFile", cancellationToken) : null;
             var now = DateTimeOffset.UtcNow;
             if (existingArticle != null)
             {
@@ -56,6 +61,7 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
                 if (wasFull) existingArticle.RefreshMetadata(replacement.Title, replacement.Author, replacement.Summary, replacement.ImageUrl);
                 else existingArticle.FillMissingMetadata(replacement.Author, replacement.Summary, replacement.ImageUrl);
 
+                if (defaultTag is not null) existingArticle.AddTag(defaultTag);
                 existingArticle.SyncImages(resetFailed: true, now);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
                 await _unitOfWork.CommitTransactionAsync(cancellationToken);
@@ -72,6 +78,7 @@ public class SaveArticleContentCommandHandler : IRequestHandler<SaveArticleConte
                 request.Summary ?? "",
                 request.ImageUrl ?? ""
                 );
+            if (defaultTag is not null) article.AddTag(defaultTag);
             article.MarkSavedFromExtension(now);
             article.SyncImages(resetFailed: true, now);
             var savedArticle = await _unitOfWork.Articles.AddAsync(article, cancellationToken);

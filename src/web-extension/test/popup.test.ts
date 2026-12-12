@@ -26,6 +26,7 @@ async function withPopup(
   choices: PageChoices,
   run: (popup: Popup) => Promise<void>,
   fetch?: typeof globalThis.fetch,
+  fileAccess = true,
 ) {
   const html = readFileSync(new URL('../src/popup.html', import.meta.url), 'utf8');
   const dom = new JSDOM(html);
@@ -38,6 +39,7 @@ async function withPopup(
   dom.window.close = () => { closed++; };
   const chromeMock = {
     storage: { sync: { get: async () => ({}) } },
+    extension: { isAllowedFileSchemeAccess: async () => fileAccess },
     tabs: {
       query: async () => [{ id: 1, url: choices.link.url }],
       sendMessage: async (_tab: number, { action }: { action: string }) => {
@@ -77,6 +79,16 @@ async function withPopup(
     });
   }).finally(() => closeWindow.call(dom.window));
 }
+
+test('guides users to enable file access before saving a local document', async () => {
+  const local = { ...link, url: 'file:///notes/article.html' };
+  await withPopup('local-file-access', { suggested: 'link', article: null, link: local }, async ({ document, button, messages }) => {
+    assert.match(document.querySelector('#status')?.textContent ?? '', /Allow access to file URLs/);
+    assert.equal(button('save-article-btn').disabled, true);
+    assert.equal(button('save-link-btn').classList.contains('hidden'), true);
+    assert.deepEqual(messages, []);
+  }, undefined, false);
+});
 
 test('copy and save stay independent in the popup', async () => {
   await withPopup('independent', { suggested: 'link', article: null, link }, async ({ document, button, saved, clipboard, messages, closed }) => {

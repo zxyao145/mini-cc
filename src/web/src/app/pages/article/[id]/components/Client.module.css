@@ -91,6 +91,7 @@
   color: var(--reader-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
+  overflow-wrap: anywhere;
 }
 
 .articleActions {

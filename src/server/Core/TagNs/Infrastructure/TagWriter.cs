@@ -9,17 +9,14 @@ namespace MiniCc.Api.Core.TagNs.Infrastructure;
 
 internal sealed class TagWriter(IUnitOfWork unitOfWork) : ITagWriter
 {
-    public async Task<Guid?> CreateOrGetExistingIdAsync(Tag tag, CancellationToken cancellationToken)
+    public async Task<Tag> GetOrCreateAsync(string name, CancellationToken cancellationToken)
     {
-        var existing = await unitOfWork.Tags.GetByNameAsync(tag.Name, cancellationToken);
-        if (existing != null)
-        {
-            return existing.Id;
-        }
-
-        await unitOfWork.Tags.AddAsync(tag, cancellationToken);
-        return await SaveOrGetExistingIdAsync(tag, cancellationToken);
+        var tag = Tag.Create(name);
+        return await CreateOrFindExistingAsync(tag, cancellationToken) ?? tag;
     }
+
+    public async Task<Guid?> CreateOrGetExistingIdAsync(Tag tag, CancellationToken cancellationToken) =>
+        (await CreateOrFindExistingAsync(tag, cancellationToken))?.Id;
 
     public async Task<Guid?> UpdateOrGetExistingIdAsync(Tag tag, CancellationToken cancellationToken)
     {
@@ -29,10 +26,22 @@ internal sealed class TagWriter(IUnitOfWork unitOfWork) : ITagWriter
             return existing.Id;
         }
 
-        return await SaveOrGetExistingIdAsync(tag, cancellationToken);
+        return (await SaveOrFindExistingAsync(tag, cancellationToken))?.Id;
     }
 
-    private async Task<Guid?> SaveOrGetExistingIdAsync(Tag tag, CancellationToken cancellationToken)
+    private async Task<Tag?> CreateOrFindExistingAsync(Tag tag, CancellationToken cancellationToken)
+    {
+        var existing = await unitOfWork.Tags.GetByNameAsync(tag.Name, cancellationToken);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        await unitOfWork.Tags.AddAsync(tag, cancellationToken);
+        return await SaveOrFindExistingAsync(tag, cancellationToken);
+    }
+
+    private async Task<Tag?> SaveOrFindExistingAsync(Tag tag, CancellationToken cancellationToken)
     {
         try
         {
@@ -54,7 +63,7 @@ internal sealed class TagWriter(IUnitOfWork unitOfWork) : ITagWriter
                 throw;
             }
 
-            return existing.Id;
+            return existing;
         }
     }
 }
