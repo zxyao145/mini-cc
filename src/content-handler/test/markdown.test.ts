@@ -36,11 +36,22 @@ test('formats dates using the local calendar date', () => {
 
 test('converts common semantic HTML and GFM tables into Markdown', () => {
   assert.match(htmlToMarkdown('<h2>Sub</h2>'), /## Sub/);
-  assert.match(htmlToMarkdown('<ul><li>a</li><li>b</li></ul>'), /^-\s+a$/m);
+  assert.equal(htmlToMarkdown('<ul><li>a</li><li>b</li></ul>'), '- a\n- b\n');
   assert.match(htmlToMarkdown('<p><strong>b</strong> <em>i</em> <a href="https://e.com/x">l</a></p>'), /\*\*b\*\* \*i\* \[l\]\(https:\/\/e\.com\/x\)/);
   assert.match(htmlToMarkdown('<img src="https://e.com/a.png" alt="pic">'), /!\[pic\]\(https:\/\/e\.com\/a\.png\)/);
   assert.match(htmlToMarkdown('<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>c</td><td>d</td></tr></tbody></table>'), /\| a \| b \|[\s\S]*\| --- \| --- \|/);
   assert.match(htmlToMarkdown('<del>gone</del>'), /~+gone~+/);
+});
+
+test('uses one space after list markers and aligns nested items with their parent content', () => {
+  const markdown = htmlToMarkdown('<ol start="9"><li>Nine<ul><li>First child</li></ul></li>'
+    + '<li>Ten<ul><li>Second child</li></ul></li></ol>');
+  assert.equal(markdown, '9. Nine\n   - First child\n10. Ten\n    - Second child\n');
+});
+
+test('aligns continuation blocks while preserving literal list markers in code', () => {
+  const markdown = htmlToMarkdown('<ul><li><p>Example</p><pre><code>-   literal\n    indented</code></pre><p>More</p></li></ul>');
+  assert.match(markdown, /^- Example\n *\n  ```\n  -   literal\n      indented\n  ```\n *\n  More\n$/);
 });
 
 test('drops data images and executable or styling elements', () => {
@@ -111,12 +122,12 @@ test('preserves checked and unchecked task lists through article extraction', ()
   try {
     const { document } = dom.window;
     const markdown = buildMarkdown(document, document.URL);
-    assert.match(markdown, /^- +\[x\] Done$/m);
-    assert.match(markdown, /^- +\[ \] Next$/m);
-    assert.match(markdown, /^- +Accept the terms$/m);
-    assert.match(markdown, /^- +Review the draft$/m);
-    assert.match(markdown, /^- +\*\*Read\*\* the details$/m);
-    assert.match(markdown, /^- +Ordinary item$/m);
+    assert.match(markdown, /^- \[x\] Done$/m);
+    assert.match(markdown, /^- \[ \] Next$/m);
+    assert.match(markdown, /^- Accept the terms$/m);
+    assert.match(markdown, /^- Review the draft$/m);
+    assert.match(markdown, /^- \*\*Read\*\* the details$/m);
+    assert.match(markdown, /^- Ordinary item$/m);
     assert.equal(document.querySelectorAll('input').length, 5);
   } finally {
     dom.window.close();
@@ -177,10 +188,11 @@ test('omits untrusted author and tags and uses the current document title', () =
   dom.window.close();
 });
 
-test('copies the saved MiniCC summary after navigating from the library', () => {
+test('copies the saved MiniCC title and summary after navigating from the library', () => {
   const dom = new JSDOM(`<!doctype html><html><head><title>MiniCC</title>
     <meta name="description" content="MiniCC application description">
-  </head><body><main class="article-detail"><h1>Saved article</h1>
+  </head><body><main class="article-detail">
+    <div class="article-title-section"><h1>Saved article</h1></div>
     ${'<p>Enough readable body content to export the saved article. </p>'.repeat(14)}
   </main></body></html>`, { url: 'https://minicc.example/pages/article/123' });
   try {
@@ -190,11 +202,38 @@ test('copies the saved MiniCC summary after navigating from the library', () => 
 
     const markdown = buildMarkdown(document, 'https://minicc.example/');
     const metadata = parse(markdown.slice(4, markdown.indexOf('\n---\n', 4)));
+    assert.equal(metadata.title, 'Saved article');
     assert.equal(metadata.summary, summary);
+    assert.match(markdown, /\n---\n\n# Saved article\n/);
     assert.match(markdown, /Enough readable body content/);
   } finally {
     dom.window.close();
   }
+});
+
+test('uses the saved MiniCC title in the front matter and link text', () => {
+  const url = 'https://minicc.example/pages/article/456';
+  const dom = new JSDOM(`<title>MiniCC</title><main class="article-detail" data-minicc-summary="">
+    <div class="article-title-section"><h1>Saved [video]</h1></div>
+  </main>`, { url });
+  const markdown = buildMarkdown(dom.window.document, url);
+  const frontMatterEnd = markdown.indexOf('\n---\n', 4);
+
+  assert.equal(parse(markdown.slice(4, frontMatterEnd)).title, 'Saved [video]');
+  assert.equal(markdown.slice(frontMatterEnd + 5).trim(), `[Saved \\[video\\]](${url})`);
+  dom.window.close();
+});
+
+test('uses the webpage title when another site shares the reader layout classes', () => {
+  const url = 'https://example.com/post';
+  const dom = new JSDOM(`<title>Website title</title><main class="article-detail">
+    <div class="article-title-section"><h1>Content heading</h1></div>
+  </main>`, { url });
+  const markdown = buildMarkdown(dom.window.document, url);
+
+  assert.match(markdown, /^---\ntitle: "Website title"\n/);
+  assert.ok(markdown.endsWith(`[Website title](${url})\n`));
+  dom.window.close();
 });
 
 test('builds a Markdown link for short media pages and escapes link title brackets', () => {
