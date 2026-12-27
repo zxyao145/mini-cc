@@ -17,6 +17,42 @@ namespace MiniCc.Api.Test.Infrastructure;
 [Collection("Sqlite")]
 public class SqliteApiTests(SqliteFixture fixture)
 {
+    [Theory]
+    [InlineData("%E7%89%A9%E6%A8%A1%E5%9E%8B-v1.json")]
+    [InlineData("app.log")]
+    [InlineData("README")]
+    public async Task LocalText_SavesCodeAndUpdatesTheSameArticle(string name)
+    {
+        using var factory = SqliteApi.CreateFactory(fixture);
+        using var client = SqliteApi.AuthenticatedClient(factory);
+        var url = $"minicc-local:{Guid.NewGuid():N}{Guid.NewGuid():N}/{name}";
+        const string body = "<article><pre><code>  // &lt;设备&gt; &amp; id\n</code></pre></article>";
+        var first = await SaveContentAsync(client, url, name, body);
+        var id = first.GetProperty("id").GetGuid();
+        var revised = body.Replace("id", "name");
+        var updated = await SaveContentAsync(client, url, name, revised);
+        updated.GetProperty("id").GetGuid().Should().Be(id);
+        updated.GetProperty("tags").EnumerateArray().Should().ContainSingle().Which.GetProperty("name").GetString()
+            .Should().Be("LocalFile");
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/articles/{id}");
+        detail.GetProperty("readableContent").GetString().Should().Be(revised);
+    }
+
+    [Fact]
+    public async Task LocalDocument_RejectsPathsAndMalformedIdentifiers()
+    {
+        using var factory = SqliteApi.CreateFactory(fixture);
+        using var client = SqliteApi.AuthenticatedClient(factory);
+        var prefix = $"minicc-local:{Guid.NewGuid():N}{Guid.NewGuid():N}/";
+        foreach (var url in new[] { "file:///notes/data.json", "minicc-local:abc/data.json", prefix,
+            prefix + "a/b", prefix + "a%2Fb", prefix + "a%5Cb", prefix + "a%00b", prefix + "bad%ZZ" })
+        {
+            using var result = await client.PostAsJsonAsync("/api/articles/content",
+                new { url, title = "Invalid", originalContent = "text", readableContent = "text" });
+            result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+    }
+
     [Fact]
     public async Task LocalDocument_ResavesInPlaceWithItsTagsAndEmbeddedImages()
     {

@@ -6,7 +6,7 @@ import { ARTICLE_LIMITS, type ArticlePage } from './types';
 export interface LocalDocument {
   url: URL;
   name: string;
-  format: 'html' | 'markdown';
+  format: 'html' | 'markdown' | 'text';
 }
 
 export interface LocalHtml {
@@ -18,14 +18,14 @@ export interface LocalHtml {
 export function localDocument(rawUrl: string): LocalDocument {
   const url = new URL(rawUrl);
   const name = decodeURIComponent(url.pathname.split('/').at(-1) ?? '');
-  const extension = name.split('.').at(-1)?.toLowerCase();
-  if (url.protocol !== 'file:' || !/\.(?:html?|md|markdown)$/i.test(name)) {
-    throw new Error('Only local HTML and Markdown files can be saved.');
+  if (url.protocol !== 'file:' || !name || name.includes('/') || name.includes('\\')) {
+    throw new Error('Open a local file to save it.');
   }
 
   url.hash = '';
   url.search = '';
-  return { url, name, format: extension === 'md' || extension === 'markdown' ? 'markdown' : 'html' };
+  const format = /\.html?$/i.test(name) ? 'html' : /\.(md|markdown)$/i.test(name) ? 'markdown' : 'text';
+  return { url, name, format };
 }
 
 function resolveUrl(value: string, baseUrl: string): URL | undefined {
@@ -57,15 +57,27 @@ export async function extractLocalArticle(
   source: LocalHtml | string,
   fetchFile: typeof fetch,
 ): Promise<ArticlePage> {
-  const markdown = typeof source === 'string';
-  const content: MarkdownDocument = markdown ? readMarkdownFrontMatter(source) : source;
-  const html = markdown ? marked.parse(content.body, { async: false }) : content.body;
-  const baseUrl = markdown ? file.url.href : source.baseUrl;
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(file.url.href));
   const hex = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
   const url = `minicc-local:${hex}/${encodeURIComponent(file.name)}`;
   if (url.length > ARTICLE_LIMITS.url) throw new Error('This file name is too long to save.');
 
+  if (file.format === 'text' && typeof source === 'string') {
+    if (!source.trim()) throw new Error('This local file has no readable content.');
+    const code = document.createElement('code');
+    if (/\.jsonc?$/i.test(file.name)) code.className = 'language-json';
+    code.textContent = source;
+    const body = `<article><pre>${code.outerHTML}</pre></article>`;
+    return {
+      kind: 'article', url, title: file.name.slice(0, ARTICLE_LIMITS.title),
+      originalContent: body, readableContent: body,
+    };
+  }
+
+  const markdown = typeof source === 'string';
+  const content: MarkdownDocument = markdown ? readMarkdownFrontMatter(source) : source;
+  const html = markdown ? marked.parse(content.body, { async: false }) : content.body;
+  const baseUrl = markdown ? file.url.href : source.baseUrl;
   const view = document.defaultView!;
   const purifier = createDOMPurify(view);
   const localImages = new Map<string, string>();

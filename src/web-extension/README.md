@@ -56,11 +56,15 @@ Run the extraction tests in [the SDK package](../content-handler/README.md).
 
 The YouTube preview uses oEmbed to fill in the title, channel and thumbnail when available. Re-saving an existing article refreshes its metadata and replaces a changed body while preserving tags, notes and library state.
 
-### Local HTML and Markdown
+### Local files
 
-Open MiniCC's details at `chrome://extensions/` and turn on **Allow access to file URLs**. Open your `.html`, `.htm`, `.md`, or `.markdown` file in Chrome and choose **Save Article**.
+Open MiniCC's details at `chrome://extensions/` and turn on **Allow access to file URLs**. Open the file in Chrome and choose **Save Article**. MiniCC sends the file contents, file name and a hash of the path to your configured API. Re-saving the same path updates the existing article.
 
-The saved article embeds its local images in the readable body. For responsive HTML images, MiniCC saves the version Chrome displays. Missing or unreadable images are reported by file name so you can fix the reference and retry. MiniCC stores the document's file name and a hash of its path for repeated saves. The library and reader show the file name.
+MiniCC renders HTML (`.html`, `.htm`) and Markdown (`.md`, `.markdown`) as articles and embeds local images in the readable body. For responsive HTML images, MiniCC saves the version Chrome displays. Missing or unreadable images are reported by file name so you can fix the reference and retry.
+
+Other text files, including source code, logs and files without an extension, are saved as preformatted text. The reader highlights JSON and JSONC while preserving comments and indentation. Use UTF-8 or UTF-16 with a byte order mark. Binary files and directories are unsupported.
+
+The extension needs an open file tab. If Chrome downloads a CSV or YAML file automatically, open a copy with a `.txt` extension.
 
 For Markdown, a YAML front matter block between `---` lines supplies the title (`title` or `name`), author, summary (`summary`, `description`, or `excerpt`), creation time (`created` or `date`), and tags. A date without a time uses midnight in the browser's time zone. Re-saving applies a valid imported creation time and merges the YAML tag list with existing tags and `LocalFile`.
 

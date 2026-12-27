@@ -90,6 +90,46 @@ test('guides users to enable file access before saving a local document', async 
   }, undefined, false);
 });
 
+test('saves the raw local JSON instead of Chrome viewer controls or a local link', async t => {
+  const local = { ...link, url: 'file:///notes/物模型-v1.json#top' };
+  const source = '{\n  // 版本\n  "version": 1\n}';
+  const reads: string[] = [];
+  await withPopup('local-json', { suggested: 'link', article: null, link: local }, async ({ document, button, saved, messages }) => {
+    const save = button('save-article-btn');
+    await t.waitFor(() => assert.equal(save.disabled, false), { timeout: 1000 });
+    assert.deepEqual(reads, [encodeURI('file:///notes/物模型-v1.json')]);
+    assert.equal(document.querySelector('#preview-title')?.textContent, '物模型-v1.json');
+    assert.equal(button('save-link-btn').classList.contains('hidden'), true);
+    await withGlobals({ setTimeout: () => {} }, async () => {
+      save.click();
+      await settle();
+    });
+    assert.deepEqual(messages, []);
+    const { content } = saved[0];
+    assert.equal(content.kind, 'article');
+    assert.match(content.url, /^minicc-local:[a-f0-9]{64}\//);
+    assert.equal(JSDOM.fragment(content.readableContent).querySelector('code')?.textContent, source);
+  }, async url => {
+    reads.push(String(url));
+    return new Response(source, { headers: { 'Content-Type': 'application/json' } });
+  });
+});
+
+test('rejects binary data without enabling a save or sending file contents', async t => {
+  for (const [name, data, type] of [
+    ['archive.bin', [0x41, 0, 0x42], 'application/octet-stream'],
+    ['unknown', [0xff, 0x80], 'application/octet-stream'],
+    ['document.pdf', [0x25, 0x50, 0x44, 0x46], 'application/pdf'],
+  ] as const) {
+    const local = { ...link, url: `file:///notes/${name}` };
+    await withPopup(name, { suggested: 'link', article: null, link: local }, async ({ document, button, saved }) => {
+      await t.waitFor(() => assert.match(document.querySelector('#status')!.textContent ?? '', /not readable text/), { timeout: 1000 });
+      assert.equal(button('save-article-btn').disabled, true);
+      assert.deepEqual(saved, []);
+    }, async () => new Response(new Uint8Array(data), { headers: { 'Content-Type': type } }));
+  }
+});
+
 test('copy and save stay independent in the popup', async () => {
   await withPopup('independent', { suggested: 'link', article: null, link }, async ({ document, button, saved, clipboard, messages, closed }) => {
     const save = button('save-link-btn');
