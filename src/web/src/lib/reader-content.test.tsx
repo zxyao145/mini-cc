@@ -5,6 +5,25 @@ import HighlightManager from '@/app/pages/article/[id]/components/HighlightManag
 import { decorateReaderContent } from './reader-content';
 import { getTextContent } from './text-offsets';
 import { enumerateReaderBlocks } from './reading-position';
+
+it('highlights JSON without changing its text or overwriting annotations on a second pass', () => {
+  const content = document.createElement('div');
+  content.innerHTML = '<article><pre><code class="language-json"></code></pre></article>';
+  const code = content.querySelector('code')!;
+  const source = '{\n  // 注释\n  "value": "<img> & text", "count": 42\n}\n';
+  code.textContent = source;
+  decorateReaderContent(content);
+  expect(code.querySelector('.token.property')?.textContent).toBe('"value"');
+  expect(code.querySelector('.token.comment')?.textContent).toBe('// 注释');
+  expect(code.querySelector('img')).toBeNull();
+  const mark = document.createElement('mark');
+  code.querySelector('.token.number')!.firstChild!.replaceWith(mark);
+  mark.textContent = '42';
+  decorateReaderContent(content);
+  expect(code.querySelector('mark')).toBe(mark);
+  expect(getTextContent(content)).toBe(source);
+});
+
 it('preserves concatenated UTF-16 text through real highlighting, notes, heading ids, table wrappers and lazy images', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); vi.useFakeTimers();
   const host = document.createElement('div'); document.body.append(host);

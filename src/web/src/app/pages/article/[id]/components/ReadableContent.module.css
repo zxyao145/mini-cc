@@ -122,6 +122,13 @@
   font-size: inherit;
 }
 
+.content :global(.language-json .token.property) { color: var(--tone-sky); }
+.content :global(.language-json .token.string) { color: var(--tone-green); }
+.content :global(.language-json .token.number),
+.content :global(.language-json .token.boolean),
+.content :global(.language-json .token.null) { color: var(--tone-violet); }
+.content :global(.language-json .token.comment) { color: var(--reader-muted); }
+
 .content :global(table) {
   width: max-content;
   max-width: 100%;

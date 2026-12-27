@@ -11,6 +11,24 @@ const PAGE_KINDS: PageKind[] = ['article', 'link'];
 const SAVE_LABEL = { article: 'Article', link: 'Link' };
 const FILE_ACCESS_SETTING = '“Allow access to file URLs” in the MiniCC extension settings, then reopen the popup.';
 
+async function readLocalText(response: Response): Promise<string> {
+  const unsupported = new Error('This file is not readable text. Open a text file to save it.');
+  const type = response.headers.get('Content-Type') ?? '';
+  if (/^(?:application\/pdf|image\/(?!svg\+xml)|audio\/|video\/|font\/)/i.test(type)) throw unsupported;
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
+    : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
+  let text: string;
+  try {
+    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    throw unsupported;
+  }
+  if (text.includes('\0') || text.startsWith('%PDF-')) throw unsupported;
+  return text;
+}
+
 class PopupManager {
   private statusEl: HTMLElement;
   private saveButtons: Record<PageKind, HTMLButtonElement>;
@@ -144,10 +162,10 @@ class PopupManager {
     if (!(await chrome.extension.isAllowedFileSchemeAccess())) throw new Error(`Enable ${FILE_ACCESS_SETTING}`);
     const file = localDocument(url);
     let source: LocalHtml | string;
-    if (file.format === 'markdown') {
+    if (file.format !== 'html') {
       const response = await fetch(file.url.href).catch(() => undefined);
       if (!response?.ok) throw new Error(`Could not read local file ${file.name}.`);
-      source = await response.text();
+      source = await readLocalText(response);
     } else {
       const [frame] = await chrome.scripting.executeScript({
         target: { tabId },

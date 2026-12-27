@@ -9,6 +9,43 @@ const image = (window: DOMWindow, bytes: string) => ({
   blob: async () => new window.Blob([bytes], { type: 'image/png' }),
 } as Response);
 
+test('saves local JSON as literal code, including comments, indentation and HTML-like strings', async () => {
+  const { window } = new JSDOM();
+  try {
+    const file = localDocument(`${root}物模型-v1.JSON?view=1#top`);
+    const source = '{\n  // 坐标点\n  "urn": "<设备> & </code><img src=private.png>",\n  "id": 9007199254740993\n}\n';
+    const article = await extractLocalArticle(window.document, file, source, async () => {
+      throw new Error('Unexpected file read');
+    });
+    assert.equal(article.title, '物模型-v1.JSON');
+    assert.equal(article.originalContent, article.readableContent);
+    assert.doesNotMatch(JSON.stringify(article), /file:\/\/|\/private\/notes\//);
+    const body = JSDOM.fragment(article.readableContent);
+    assert.equal(body.querySelector('article > pre > code.language-json')?.textContent, source);
+    assert.equal(body.querySelector('img'), null);
+  } finally {
+    window.close();
+  }
+});
+
+test('treats other file names as plain text without interpreting markup or front matter', async () => {
+  const { window } = new JSDOM();
+  try {
+    const source = '---\ntitle: Ignored\n---\n\t<script>alert(1)</script>\n**literal**';
+    for (const name of ['main.ts', 'events.log', '报表.csv', 'config.yaml', 'README', '.env', 'a.custom']) {
+      const file = localDocument(`${root}${name}`);
+      const article = await extractLocalArticle(window.document, file, source, fetch);
+      assert.equal(article.title, name);
+      const body = JSDOM.fragment(article.readableContent);
+      assert.equal(body.querySelector('pre > code')?.textContent, source);
+      assert.equal(body.querySelector('script, strong'), null);
+    }
+    await assert.rejects(extractLocalArticle(window.document, localDocument(`${root}empty.txt`), '  \n', fetch), /no readable content/);
+  } finally {
+    window.close();
+  }
+});
+
 test('renders local Markdown with its images and identifies re-saves by path', async () => {
   const { window } = new JSDOM();
   try {
@@ -112,10 +149,12 @@ test('archives HTML images and reads each local image only once', async () => {
   }
 });
 
-test('reports unreadable local images and unsupported file types', async () => {
+test('reports unreadable local images and rejects non-file URLs and directories', async () => {
   const { window } = new JSDOM();
   try {
-    assert.throws(() => localDocument(`${root}article.pdf`), /Only local HTML and Markdown/);
+    for (const url of [root, `${root}a%2Fb.txt`, 'https://example.com/file.txt']) {
+      assert.throws(() => localDocument(url), /Open a local file/);
+    }
     const file = localDocument(`${root}article.markdown`);
     await assert.rejects(extractLocalArticle(window.document, file, '![Missing](missing.png)', async () =>
       new Response(null, { status: 404 })), /Could not read local image missing\.png/);

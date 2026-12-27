@@ -19,10 +19,11 @@ public record SaveArticleContentCommand(
 ) : IRequest<Result<ArticleDto>>, IValidatableObject
 {
     private static readonly Regex LocalSource = new(
-        @"\Aminicc-local:[0-9a-f]{64}/(?:[A-Za-z0-9_.!~*'()-]|%[0-9A-F]{2})*\.(?i:html?|md|markdown)\z",
+        @"\Aminicc-local:[0-9a-f]{64}/(?:[A-Za-z0-9_.!~*'()-]|%[0-9A-F]{2})+\z",
         RegexOptions.NonBacktracking);
 
-    internal bool IsLocalDocument() => LocalSource.IsMatch(Url);
+    internal bool IsLocalDocument() => LocalSource.IsMatch(Url) &&
+        !Url.Contains("%2F") && !Url.Contains("%5C") && !Url.Contains("%00");
 
     internal bool IsLocalMarkdown() => IsLocalDocument() &&
         (Url.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || Url.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase));
